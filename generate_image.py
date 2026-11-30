@@ -1,22 +1,36 @@
-"""Draw the 29 November 2026 world-news front page (1024x1024 PNG).
+"""Render the 29 November 2026 front page as a 1024x1024 PNG.
 
-Deterministic: fixed story data, fixed fonts, no randomness, no network,
-no timestamps. Run: python3 generate_image.py  ->  entry.png
+The page is drawn from the story tables below with Pillow: no network, no
+randomness, no clock. The layout is a masthead, one lead story, and three
+columns of eight stories each.
+
+    python3 generate_image.py
 """
 
 from PIL import Image, ImageDraw, ImageFont
 
-W, H = 1024, 1024
-PAPER = (253, 248, 238)
-INK = (20, 20, 20)
-RED = (178, 34, 34)
-GREY = (90, 86, 78)
-RULE = (20, 20, 20)
+PAGE_W, PAGE_H = 1024, 1024
+MARGIN = 30
+GUTTER = 22
+BG = (253, 248, 238)
+FG = (20, 20, 20)
+ACCENT = (178, 34, 34)
+MUTED = (90, 86, 78)
+BODY = (50, 48, 44)
+SUMMARY = (60, 57, 52)
 
-SERIF_B = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
-SERIF = "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf"
-SANS_B = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-SANS = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+FONT_DIR = "/usr/share/fonts/truetype/dejavu"
+
+
+def load_font(kind, size):
+    names = {
+        "serif_b": "DejaVuSerif-Bold.ttf",
+        "serif": "DejaVuSerif.ttf",
+        "sans_b": "DejaVuSans-Bold.ttf",
+        "sans": "DejaVuSans.ttf",
+    }
+    return ImageFont.truetype(f"{FONT_DIR}/{names[kind]}", size)
+
 
 LEAD = {
     "tag": "LEAD STORY  ·  ELECTION",
@@ -85,106 +99,114 @@ COLUMNS = [
 ]
 
 
-def font(path, size):
-    return ImageFont.truetype(path, size)
-
-
-def wrap(draw, text, fnt, max_w, max_lines):
-    """Wrap text to at most max_lines lines of at most max_w pixels."""
+def fit_lines(draw, text, font, width, limit):
+    """Split text into at most `limit` lines that fit `width` pixels."""
     words = text.split()
-    lines, cur = [], ""
+    out, current = [], ""
     for word in words:
-        trial = (cur + " " + word).strip()
-        if draw.textlength(trial, font=fnt) <= max_w:
-            cur = trial
-        else:
-            if cur:
-                lines.append(cur)
-            cur = word
-        if len(lines) == max_lines:
+        candidate = f"{current} {word}".strip()
+        if draw.textlength(candidate, font=font) <= width:
+            current = candidate
+            continue
+        if current:
+            out.append(current)
+        current = word
+        if len(out) == limit:
             break
-    if len(lines) < max_lines and cur:
-        lines.append(cur)
-    # If text was cut off, mark the last line.
-    if len(lines) == max_lines and cur and lines[-1] != cur:
-        last = lines[-1]
-        while last and draw.textlength(last + " ...", font=fnt) > max_w:
-            last = last.rsplit(" ", 1)[0] if " " in last else ""
-        lines[-1] = (last + " ...").strip()
-    return lines
+    if len(out) < limit and current:
+        out.append(current)
+    if len(out) == limit and current and out[-1] != current:
+        trimmed = out[-1]
+        while trimmed and draw.textlength(trimmed + " ...", font=font) > width:
+            trimmed = trimmed.rsplit(" ", 1)[0] if " " in trimmed else ""
+        out[-1] = f"{trimmed} ...".strip()
+    return out
 
 
-def main():
-    img = Image.new("RGB", (W, H), PAPER)
-    d = ImageDraw.Draw(img)
-    mx = 30  # side margin
-
-    # --- Masthead ---
-    f_mast = font(SERIF_B, 44)
+def draw_masthead(draw):
+    masthead = load_font("serif_b", 44)
     title = "THE WORLD IN ONE PAGE"
-    d.text(((W - d.textlength(title, font=f_mast)) / 2, 22), title,
-           font=f_mast, fill=INK)
-    f_date = font(SANS_B, 21)
+    title_w = draw.textlength(title, font=masthead)
+    draw.text(((PAGE_W - title_w) / 2, 22), title, font=masthead, fill=FG)
+    dateline = load_font("sans_b", 21)
     date = "SUNDAY, 29 NOVEMBER 2026"
-    d.text(((W - d.textlength(date, font=f_date)) / 2, 76), date,
-           font=f_date, fill=RED)
-    f_sub = font(SERIF, 15)
+    date_w = draw.textlength(date, font=dateline)
+    draw.text(((PAGE_W - date_w) / 2, 76), date, font=dateline, fill=ACCENT)
+    strapline = load_font("serif", 15)
     sub = "One day's world news, summed up in a single image"
-    d.text(((W - d.textlength(sub, font=f_sub)) / 2, 106), sub,
-           font=f_sub, fill=GREY)
-    d.line([(mx, 132), (W - mx, 132)], fill=RULE, width=3)
-    d.line([(mx, 137), (W - mx, 137)], fill=RED, width=1)
+    sub_w = draw.textlength(sub, font=strapline)
+    draw.text(((PAGE_W - sub_w) / 2, 106), sub, font=strapline, fill=MUTED)
+    draw.line([(MARGIN, 132), (PAGE_W - MARGIN, 132)], fill=FG, width=3)
+    draw.line([(MARGIN, 137), (PAGE_W - MARGIN, 137)], fill=ACCENT, width=1)
 
-    # --- Lead story ---
+
+def draw_lead(draw):
+    """Draw the lead story; return the y just below its rule."""
     y = 150
-    f_kick = font(SANS_B, 12)
-    d.text((mx, y), LEAD["tag"], font=f_kick, fill=RED)
+    kicker = load_font("sans_b", 12)
+    draw.text((MARGIN, y), LEAD["tag"], font=kicker, fill=ACCENT)
     y += 18
-    f_lead_h = font(SERIF_B, 27)
-    for line in wrap(d, LEAD["headline"], f_lead_h, W - 2 * mx, 2):
-        d.text((mx, y), line, font=f_lead_h, fill=INK)
+    head_font = load_font("serif_b", 27)
+    for line in fit_lines(draw, LEAD["headline"], head_font, PAGE_W - 2 * MARGIN, 2):
+        draw.text((MARGIN, y), line, font=head_font, fill=FG)
         y += 33
-    f_lead_s = font(SANS, 14)
-    for line in wrap(d, LEAD["summary"], f_lead_s, W - 2 * mx, 2):
-        d.text((mx, y), line, font=f_lead_s, fill=(50, 48, 44))
+    summ_font = load_font("sans", 14)
+    for line in fit_lines(draw, LEAD["summary"], summ_font, PAGE_W - 2 * MARGIN, 2):
+        draw.text((MARGIN, y), line, font=summ_font, fill=BODY)
         y += 19
-    d.line([(mx, y + 8), (W - mx, y + 8)], fill=RULE, width=2)
+    draw.line([(MARGIN, y + 8), (PAGE_W - MARGIN, y + 8)], fill=FG, width=2)
+    return y
 
-    # --- Three columns ---
-    col_w = (W - 2 * mx - 2 * 22) / 3
-    col_x = [mx, mx + col_w + 22, mx + 2 * (col_w + 22)]
-    top = y + 22
-    f_col = font(SANS_B, 14)
-    f_tag = font(SANS_B, 10)
-    f_head = font(SANS_B, 14)
-    f_sum = font(SANS, 11)
+
+def draw_story(draw, x, y, tag, headline, summary, width):
+    tag_font = load_font("sans_b", 10)
+    draw.text((x, y), tag, font=tag_font, fill=ACCENT)
+    head_font = load_font("sans_b", 14)
+    hy = y + 13
+    for line in fit_lines(draw, headline, head_font, width, 2):
+        draw.text((x, hy), line, font=head_font, fill=FG)
+        hy += 17
+    summ_font = load_font("sans", 11)
+    for line in fit_lines(draw, summary, summ_font, width, 2):
+        draw.text((x, hy), line, font=summ_font, fill=SUMMARY)
+        hy += 14
+
+
+def draw_columns(draw, top):
+    col_w = (PAGE_W - 2 * MARGIN - 2 * GUTTER) / 3
+    starts = [MARGIN + i * (col_w + GUTTER) for i in range(3)]
+    heading_font = load_font("sans_b", 14)
     slot = 80
-    for ci, (chead, stories) in enumerate(COLUMNS):
-        x = col_x[ci]
-        d.text((x, top), chead, font=f_col, fill=RED)
-        d.line([(x, top + 20), (x + col_w, top + 20)], fill=RED, width=2)
-        sy = top + 30
+    for idx, (heading, stories) in enumerate(COLUMNS):
+        x = starts[idx]
+        draw.text((x, top), heading, font=heading_font, fill=ACCENT)
+        draw.line([(x, top + 20), (x + col_w, top + 20)], fill=ACCENT, width=2)
+        story_y = top + 30
         for tag, headline, summary in stories:
-            d.text((x, sy), tag, font=f_tag, fill=RED)
-            hy = sy + 13
-            for line in wrap(d, headline, f_head, col_w, 2):
-                d.text((x, hy), line, font=f_head, fill=INK)
-                hy += 17
-            for line in wrap(d, summary, f_sum, col_w, 2):
-                d.text((x, hy), line, font=f_sum, fill=(60, 57, 52))
-                hy += 14
-            sy += slot
-    foot_y = top + 30 + 8 * slot + 4
-    d.line([(mx, foot_y), (W - mx, foot_y)], fill=RULE, width=1)
-    f_foot = font(SANS, 11)
+            draw_story(draw, x, story_y, tag, headline, summary, col_w)
+            story_y += slot
+    return top + 30 + 8 * slot + 4
+
+
+def draw_footer(draw, y):
+    draw.line([(MARGIN, y), (PAGE_W - MARGIN, y)], fill=FG, width=1)
+    foot_font = load_font("sans", 11)
     foot = ("25 stories from Sunday 29 November 2026  ·  Sources: Reuters, AP, "
             "BBC, Al Jazeera and others")
-    d.text(((W - d.textlength(foot, font=f_foot)) / 2, foot_y + 6), foot,
-           font=f_foot, fill=GREY)
+    foot_w = draw.textlength(foot, font=foot_font)
+    draw.text(((PAGE_W - foot_w) / 2, y + 6), foot, font=foot_font, fill=MUTED)
 
-    img.save("entry.png", optimize=True)
-    print("saved entry.png", img.size)
+
+def build_page():
+    page = Image.new("RGB", (PAGE_W, PAGE_H), BG)
+    draw = ImageDraw.Draw(page)
+    draw_masthead(draw)
+    below_lead = draw_lead(draw)
+    foot_y = draw_columns(draw, below_lead + 22)
+    draw_footer(draw, foot_y)
+    return page
 
 
 if __name__ == "__main__":
-    main()
+    build_page().save("entry.png", optimize=True)
+    print("saved entry.png (1024, 1024)")
