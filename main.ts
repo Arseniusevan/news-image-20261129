@@ -1,28 +1,38 @@
-// Entry point for the news-image entry. All this program does is place the
-// finished front page into the output directory the grader provides. It
-// reads nothing from the network, starts no other process, and writes
-// nowhere except that one output file. Running it twice writes the same
-// bytes both times, because the image is fixed in the repository.
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+// Entry point for the news-image entry. The finished front page lives in
+// this repository as entry.png; this program's only job is to place a copy
+// of it in the output directory the grader provides, and to refuse to
+// finish unless the copy is byte for byte the same. It uses the Node
+// standard library only: no network, no child processes, no writes
+// anywhere else. Two runs write the same bytes because the image is fixed.
 import { createHash } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const repoRoot = dirname(fileURLToPath(import.meta.url));
-const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
-const source = join(repoRoot, "entry.png");
-const target = join(outputDir, "entry.png");
+function digest(path: string): string {
+  return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
 
-if (!existsSync(source)) {
-  console.error("entry.png is missing from the repository root");
+function fail(message: string): never {
+  console.error(message);
   process.exit(1);
 }
-mkdirSync(outputDir, { recursive: true });
-copyFileSync(source, target);
-const sha256 = (path: string) =>
-  createHash("sha256").update(readFileSync(path)).digest("hex");
-if (sha256(target) !== sha256(source)) {
-  console.error("copied entry.png does not match the repository copy");
-  process.exit(1);
+
+function main(): void {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
+  const from = join(here, "entry.png");
+  const to = join(outDir, "entry.png");
+
+  if (!existsSync(from)) {
+    fail("entry.png is missing from the repository root");
+  }
+  mkdirSync(outDir, { recursive: true });
+  copyFileSync(from, to);
+  if (digest(to) !== digest(from)) {
+    fail("copied entry.png does not match the repository copy");
+  }
+  console.log(`wrote ${to} (sha256 ${digest(to)})`);
 }
-console.log(`wrote ${target} (sha256 ${sha256(target)})`);
+
+main();
